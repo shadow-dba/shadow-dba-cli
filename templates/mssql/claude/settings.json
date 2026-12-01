@@ -1,5 +1,11 @@
 {
   "permissions": {
-    "allow": ["mcp__mssql-dba__*"]
+    "allow": [
+      "mcp__mssql-dba__*",
+      "Bash(python3 -I .claude/skills/exec-plan-analysis/scripts/plan_summary.py:*)",
+      "Bash(python3 -I .claude/skills/report-builder/scripts/build_report.py:*)",
+      "Edit(servers/**)",
+      "Edit(databases/**)"
+    ]
   }
 }

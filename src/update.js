@@ -7,6 +7,8 @@ const { stdin, stdout, stderr } = require('node:process');
 
 const manifest = require('./manifest');
 const { hasGit, merge3 } = require('./merge');
+const { changedLines, lineCount } = require('./diff');
+const { paint } = require('./ui');
 
 const HELP = `shadow-dba harness update — merge the latest templates into an existing workspace
 
@@ -17,11 +19,12 @@ Usage:
 Brings new skill, agent and config versions into your workspace without
 overwriting your own changes. Files you edited are 3-way merged; overlapping
 edits are left as conflict markers for you to resolve. .env, .gitignore,
-scripts/ and files you added are never touched.
+servers/ and files you added are never touched.
 
 Options:
   --path <dir>   Workspace folder (default: current folder)
   --dry-run      Show what would change, write nothing
+  --diff         Also show the changed lines of each file
   --yes          Apply without asking (required when not in a terminal)
   -h, --help     Show this help
 `;
@@ -46,7 +49,7 @@ const NOTES = {
 };
 
 function parseUpdateArgs(argv) {
-  const opts = { path: process.cwd(), dryRun: false, yes: false, help: false };
+  const opts = { path: process.cwd(), dryRun: false, diff: false, yes: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     switch (arg) {
@@ -63,6 +66,9 @@ function parseUpdateArgs(argv) {
         break;
       case '--dry-run':
         opts.dryRun = true;
+        break;
+      case '--diff':
+        opts.diff = true;
         break;
       case '--yes':
       case '-y':
@@ -108,7 +114,7 @@ function planUpdate(dir, engine, { templatesDir, git = hasGit() } = {}) {
 
   for (const rel of [...rels].sort()) {
     const N = next.has(rel) ? fs.readFileSync(next.get(rel)) : null;
-    const B = read(path.join(dir, manifest.BASE_DIR, rel));
+    const B = manifest.readBase(dir, rel);
     const U = read(path.join(dir, rel));
     const act = (kind, data) => actions.push({ rel, kind, data });
 
@@ -147,7 +153,7 @@ function applyUpdate(dir, engine, { files, actions }) {
 
   if (touches.length) {
     for (const a of touches) {
-      const dest = path.join(backup, a.rel);
+      const dest = path.join(backup, manifest.storedRel(a.rel));
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.copyFileSync(path.join(dir, a.rel), dest);
     }
@@ -173,13 +179,43 @@ function applyUpdate(dir, engine, { files, actions }) {
   return touches.length ? backup : null;
 }
 
-function formatPlan(actions) {
+// `--diff`: the first changed lines of one action, indented under its plan row.
+// Removed lines are red with "-", new lines green with "+", like `git diff`.
+const DIFF_LINES = 8; // changed lines shown per file
+const DIFF_WIDTH = 100; // longer lines are cut
+const RED = [0xe5, 0x53, 0x4b];
+const GREEN = [0x57, 0xab, 0x5a];
+const GREY = [0x6e, 0x6e, 0x6e];
+
+function formatDiff(dir, a) {
+  const pad = '      ';
+  const dim = (t) => paint(t, GREY);
+  if (a.kind === 'add') return '';
+  if (!['update', 'merge', 'conflict', 'new-file'].includes(a.kind)) return '';
+  const all = changedLines(fs.readFileSync(path.join(dir, a.rel)), a.data);
+  // Blank lines carry no meaning for the reader; leave them out of the list.
+  const changes = all && all.filter((c) => c.text.trim() !== '');
+  if (changes && !changes.length) return `${pad}${dim('(blank lines only)')}\n\n`;
+  if (!changes) return `${pad}${dim('(large change; compare with the backup copy after the update)')}\n\n`;
+  let out = '';
+  for (const c of changes.slice(0, DIFF_LINES)) {
+    const text = c.text.length > DIFF_WIDTH ? `${c.text.slice(0, DIFF_WIDTH)}…` : c.text;
+    out += `${pad}${paint(`${c.sign} ${text}`, c.sign === '-' ? RED : GREEN)}\n`;
+  }
+  const more = changes.length - DIFF_LINES;
+  if (more > 0) out += `${pad}${dim(`... ${more} more changed line${more === 1 ? '' : 's'}`)}\n`;
+  return `${out}\n`;
+}
+
+function formatPlan(actions, { diff = false, dir } = {}) {
   let out = '';
   for (const kind of Object.keys(LABELS)) {
     for (const a of actions.filter((x) => x.kind === kind)) {
       const name = kind === 'new-file' ? `${a.rel}.new` : a.rel;
-      const note = NOTES[kind] ? `  (${NOTES[kind]})` : '';
+      let note = NOTES[kind] ? `  (${NOTES[kind]})` : '';
+      if (diff && kind === 'add') note = `  (new file, ${lineCount(a.data)} lines)`;
       out += `  ${LABELS[kind].padEnd(9)} ${name}${note}\n`;
+      if (diff) out += formatDiff(dir, a);
     }
   }
   return out;
@@ -220,7 +256,7 @@ async function update(argv) {
     return 0;
   }
 
-  stdout.write(formatPlan(plan.actions));
+  stdout.write(formatPlan(plan.actions, { diff: opts.diff, dir: ws.dir }));
   if (!ws.hasBase) {
     stdout.write('\nThis workspace predates `update`, so changed files get a .new copy instead of a merge.\n');
   } else if (!git) {
@@ -257,4 +293,4 @@ async function update(argv) {
   return 0;
 }
 
-module.exports = { update, parseUpdateArgs, findWorkspace, planUpdate, applyUpdate };
+module.exports = { update, parseUpdateArgs, findWorkspace, planUpdate, applyUpdate, formatPlan };

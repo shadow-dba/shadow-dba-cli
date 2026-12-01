@@ -24,6 +24,49 @@ const TOP_FILES = [
 
 const IGNORED = new Set(['.DS_Store']);
 
+// Copies kept under .shadow-dba/ (base snapshot, backups) must not look like
+// live Claude Code config: a nested `.claude/` or `CLAUDE.md` can be picked up
+// when Claude works with files in that folder. So they are stored renamed:
+//   .claude/...  ->  claude/...        CLAUDE.md  ->  _CLAUDE.md
+function storedRel(rel) {
+  if (rel === 'CLAUDE.md') return '_CLAUDE.md';
+  if (rel.startsWith('.claude/')) return rel.slice(1);
+  return rel;
+}
+
+function workspaceRel(stored) {
+  if (stored === '_CLAUDE.md') return 'CLAUDE.md';
+  if (stored.startsWith('claude/')) return `.${stored}`;
+  return stored; // also covers the old layout, stored under the real names
+}
+
+function basePath(target, rel) {
+  return path.join(target, BASE_DIR, storedRel(rel));
+}
+
+// Read a file of the base snapshot; falls back to the pre-rename layout so a
+// workspace made by an older version still gets a real 3-way merge.
+function readBase(target, rel) {
+  for (const file of [basePath(target, rel), path.join(target, BASE_DIR, rel)]) {
+    if (fs.existsSync(file)) return fs.readFileSync(file);
+  }
+  return null;
+}
+
+// Rename `.claude/` and `CLAUDE.md` inside backups written by older versions.
+function tidyBackups(target) {
+  const root = path.join(target, BACKUP_DIR);
+  if (!fs.existsSync(root)) return;
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    for (const rel of ['.claude', 'CLAUDE.md']) {
+      const from = path.join(root, entry.name, rel);
+      const to = path.join(root, entry.name, rel === 'CLAUDE.md' ? '_CLAUDE.md' : 'claude');
+      if (fs.existsSync(from) && !fs.existsSync(to)) fs.renameSync(from, to);
+    }
+  }
+}
+
 function walk(dir, rel = '') {
   const out = [];
   for (const entry of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
@@ -55,16 +98,17 @@ function saveBase(target, engine, files) {
   const base = path.join(target, BASE_DIR);
   fs.rmSync(base, { recursive: true, force: true });
   for (const f of files) {
-    const dest = path.join(base, f.rel);
+    const dest = basePath(target, f.rel);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(f.src, dest);
   }
+  tidyBackups(target);
   fs.writeFileSync(path.join(target, STATE_FILE), JSON.stringify({ kind: 'workspace', engine, version }, null, 2) + '\n');
 }
 
 function baseFiles(target) {
   const base = path.join(target, BASE_DIR);
-  return fs.existsSync(base) ? walk(base) : [];
+  return fs.existsSync(base) ? [...new Set(walk(base).map(workspaceRel))] : [];
 }
 
 module.exports = {
@@ -75,5 +119,8 @@ module.exports = {
   version,
   shippedFiles,
   saveBase,
+  storedRel,
+  basePath,
+  readBase,
   baseFiles,
 };

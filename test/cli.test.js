@@ -52,3 +52,28 @@ test('state.json records kind and engine; old provider files still load', () => 
   fs.writeFileSync(stateFile, JSON.stringify({ kind: 'app', engine: 'mssql', version: '0.1.0' }));
   assert.throws(() => findWorkspace(ws), /not a workspace/);
 });
+
+test('writeWorkspace creates a tracked servers/ (no scripts/), and ships the plan parser', () => {
+  const ws = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'shadow-dba-cli-')), 'ws');
+  writeWorkspace(ws, 'mssql');
+  assert.ok(!fs.existsSync(path.join(ws, 'scripts')));
+  assert.ok(fs.statSync(path.join(ws, 'servers')).isDirectory());
+  const ignored = fs.readFileSync(path.join(ws, '.gitignore'), 'utf8').split('\n');
+  assert.ok(ignored.includes('.env'));
+  assert.ok(!ignored.includes('servers/'));
+  const skills = path.join(ws, '.claude', 'skills');
+  for (const f of [
+    'exec-plan-analysis/SKILL.md',
+    'exec-plan-analysis/scripts/plan_summary.py',
+    'report-builder/SKILL.md',
+    'report-builder/template.html',
+    'report-builder/scripts/build_report.py',
+    'performance-triage/SKILL.md',
+  ]) {
+    assert.ok(fs.existsSync(path.join(skills, f)), f);
+  }
+  // every skill that writes a report ships its own section list
+  for (const s of ['exec-plan-analysis', 'performance-audit', 'instance-risk-audit', 'backup-audit', 'index-tuning', 'schema-review']) {
+    assert.ok(fs.existsSync(path.join(skills, s, 'REPORT.md')), s);
+  }
+});
