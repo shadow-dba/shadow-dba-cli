@@ -7,9 +7,9 @@ const os = require('os');
 const path = require('path');
 
 const { writeWorkspace } = require('../src/scaffold');
-const { planUpdate, applyUpdate, findWorkspace } = require('../src/update');
+const { planUpdate, applyUpdate, findWorkspace, formatPlan, parseUpdateArgs } = require('../src/update');
 const { merge3 } = require('../src/merge');
-const { TEMPLATES_DIR, BASE_DIR, STATE_FILE } = require('../src/manifest');
+const { TEMPLATES_DIR, BASE_DIR, STATE_FILE, basePath, storedRel } = require('../src/manifest');
 
 const SKILL = '.claude/skills/index-tuning/SKILL.md';
 const TPL_SKILL = 'claude/skills/index-tuning/SKILL.md';
@@ -35,7 +35,7 @@ const lines = (n, edit = {}) =>
 test('fresh workspace has base and state, and nothing to update', () => {
   const t = setup();
   assert.ok(fs.existsSync(path.join(t.ws, STATE_FILE)));
-  assert.ok(fs.existsSync(path.join(t.ws, BASE_DIR, SKILL)));
+  assert.ok(fs.existsSync(basePath(t.ws, SKILL)));
   assert.ok(!fs.existsSync(path.join(t.ws, BASE_DIR, '.env')));
   assert.deepStrictEqual(t.plan().actions, []);
 });
@@ -54,7 +54,7 @@ test('template-only change is applied; user-only change is kept', () => {
 
 test('both changed different lines: clean merge keeps both', () => {
   const t = setup();
-  fs.writeFileSync(path.join(t.ws, BASE_DIR, SKILL), lines(20));
+  fs.writeFileSync(basePath(t.ws, SKILL), lines(20));
   fs.writeFileSync(t.tpl(TPL_SKILL), lines(20, { 2: 'ours' }));
   fs.writeFileSync(t.file(SKILL), lines(20, { 15: 'theirs' }));
   const p = t.plan();
@@ -63,12 +63,12 @@ test('both changed different lines: clean merge keeps both', () => {
   const text = fs.readFileSync(t.file(SKILL), 'utf8');
   assert.match(text, /ours/);
   assert.match(text, /theirs/);
-  assert.strictEqual(fs.readFileSync(path.join(backup, SKILL), 'utf8'), lines(20, { 15: 'theirs' }));
+  assert.strictEqual(fs.readFileSync(path.join(backup, storedRel(SKILL)), 'utf8'), lines(20, { 15: 'theirs' }));
 });
 
 test('both changed the same line: conflict markers', () => {
   const t = setup();
-  fs.writeFileSync(path.join(t.ws, BASE_DIR, SKILL), lines(5));
+  fs.writeFileSync(basePath(t.ws, SKILL), lines(5));
   fs.writeFileSync(t.tpl(TPL_SKILL), lines(5, { 2: 'ours' }));
   fs.writeFileSync(t.file(SKILL), lines(5, { 2: 'theirs' }));
   const p = t.plan();
@@ -105,7 +105,9 @@ test('added, removed, user-deleted and user-modified-removed files', () => {
   assert.deepStrictEqual(t.kinds(p), {
     '.claude/skills/new-skill/SKILL.md': 'add',
     '.claude/skills/backup-audit/SKILL.md': 'delete',
+    '.claude/skills/backup-audit/REPORT.md': 'delete',
     '.claude/skills/schema-review/SKILL.md': 'keep-modified',
+    '.claude/skills/schema-review/REPORT.md': 'delete',
     '.claude/skills/performance-audit/SKILL.md': 'skip-deleted',
   });
   applyUpdate(t.ws, 'mssql', p);
@@ -113,7 +115,7 @@ test('added, removed, user-deleted and user-modified-removed files', () => {
   assert.ok(!fs.existsSync(t.file('.claude/skills/backup-audit/SKILL.md')));
   assert.ok(fs.existsSync(t.file('.claude/skills/schema-review/SKILL.md')));
   assert.ok(!fs.existsSync(t.file('.claude/skills/performance-audit/SKILL.md')));
-  assert.ok(!fs.existsSync(path.join(t.ws, BASE_DIR, '.claude/skills/backup-audit/SKILL.md')));
+  assert.ok(!fs.existsSync(basePath(t.ws, '.claude/skills/backup-audit/SKILL.md')));
 });
 
 test('workspace without a base: two-way fallback, then base is saved', () => {
@@ -137,4 +139,59 @@ test('user files outside the template are never touched', () => {
 test('merge3 reports conflict count', () => {
   assert.deepStrictEqual(merge3('a\nb\n', 'a\nb\n', 'a\nc\n'), { text: 'a\nc\n', conflicts: 0 });
   assert.strictEqual(merge3('a\nx\n', 'a\nb\n', 'a\nc\n').conflicts, 1);
+});
+
+test('--diff shows changed lines, cuts long changes, and sizes new files', () => {
+  const { changedLines } = require('../src/diff');
+  assert.deepStrictEqual(
+    changedLines(Buffer.from('a\nb\nc\n'), Buffer.from('a\nB\nc\nd\n')),
+    [{ sign: '-', text: 'b' }, { sign: '+', text: 'B' }, { sign: '+', text: 'd' }]
+  );
+  assert.strictEqual(parseUpdateArgs(['--diff']).diff, true);
+
+  const t = setup();
+  fs.writeFileSync(basePath(t.ws, SKILL), lines(30));
+  fs.writeFileSync(t.file(SKILL), lines(30));
+  fs.writeFileSync(t.tpl(TPL_SKILL), lines(30, { 2: 'changed two', 20: 'changed twenty' }) + lines(12).replace(/line/g, 'extra'));
+  const added = 'claude/skills/new-skill/SKILL.md';
+  fs.mkdirSync(path.dirname(t.tpl(added)), { recursive: true });
+  fs.writeFileSync(t.tpl(added), 'one\ntwo\n');
+
+  const p = t.plan();
+  const plain = formatPlan(p.actions);
+  assert.doesNotMatch(plain, /changed two/);
+  const out = formatPlan(p.actions, { diff: true, dir: t.ws });
+  assert.match(out, /- line 2\n/);
+  assert.match(out, /\+ changed two\n/);
+  assert.match(out, /\.\.\. 8 more changed lines/);
+  assert.match(out, /new-skill\/SKILL\.md {2}\(new file, 2 lines\)/);
+});
+
+test('copies under .shadow-dba never look like live Claude config; old layout is converted', () => {
+  const t = setup();
+  const hidden = (root) => fs.existsSync(path.join(root, '.claude')) || fs.existsSync(path.join(root, 'CLAUDE.md'));
+  const base = path.join(t.ws, BASE_DIR);
+  assert.ok(!hidden(base));
+  assert.ok(fs.existsSync(path.join(base, 'claude/skills/index-tuning/SKILL.md')));
+  assert.ok(fs.existsSync(path.join(base, '_CLAUDE.md')));
+
+  // A workspace from an older version: base and a backup stored under the real names.
+  fs.renameSync(path.join(base, 'claude'), path.join(base, '.claude'));
+  fs.renameSync(path.join(base, '_CLAUDE.md'), path.join(base, 'CLAUDE.md'));
+  const oldBackup = path.join(t.ws, '.shadow-dba', 'backup', 'old');
+  fs.mkdirSync(path.join(oldBackup, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(oldBackup, 'CLAUDE.md'), 'old\n');
+  assert.deepStrictEqual(t.plan().actions, []); // old base is still read
+
+  fs.appendFileSync(t.tpl(TPL_SKILL), '\nnew logic\n');
+  fs.appendFileSync(t.tpl('CLAUDE.md'), '\nnew rule\n');
+  const p = t.plan();
+  assert.deepStrictEqual(t.kinds(p), { [SKILL]: 'update', 'CLAUDE.md': 'update' });
+  const backup = applyUpdate(t.ws, 'mssql', p);
+  assert.ok(!hidden(base));
+  assert.ok(!hidden(backup));
+  assert.ok(!hidden(oldBackup));
+  assert.ok(fs.existsSync(path.join(backup, '_CLAUDE.md')));
+  assert.ok(fs.existsSync(path.join(oldBackup, 'claude')));
+  assert.deepStrictEqual(t.plan().actions, []);
 });

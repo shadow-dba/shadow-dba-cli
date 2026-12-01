@@ -39,18 +39,15 @@ recover. Read-only throughout.
 
 ## Output
 
-One-line verdict:
+Verdict, used in the report header:
 
-- 🔴 **Critical** — a DB with no usable recent backup, a broken chain, or a local-only FULL
-- 🟠 **Warning** — RPO worse than target
-- 🟢 **Healthy** — coverage meets target
+- **Critical**: a DB with no usable recent backup, a broken chain, or a local-only FULL
+- **Warning**: RPO worse than target
+- **Healthy**: coverage meets target
 
-Then per-DB table:
+Aggregate best-practice deviations (e.g. "12 DBs FULL recovery, no log backups") into one finding each.
 
-```
-| DB | Recovery model | Last FULL | Last LOG | RPO | Destination | Risk |
-```
-
-Aggregate best-practice deviations (e.g. "12 DBs FULL recovery, no log backups") into one line
-each. Track which tool produced each finding so you can answer follow-ups, but don't put tool
-names in the report.
+Read `.claude/skills/report-builder/SKILL.md` (file name, build script, language, brevity, markup) and
+`REPORT.md` in this skill folder (the sections of this report), then build it. The chat message
+after it is one line, `Report: <link>`, with no summary (report-builder, "The chat message after a report"). A narrow question that one check answers is
+answered in chat, with no report.

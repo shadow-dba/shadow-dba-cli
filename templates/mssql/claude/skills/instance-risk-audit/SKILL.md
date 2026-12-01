@@ -1,6 +1,6 @@
 ---
 name: instance-risk-audit
-description: Reliability, security, and configuration audit of the SQL Server instance — backups, CHECKDB/corruption, patching/version, security posture, alerting, capacity, config hardening. Use when the user asks to "check the SQL Server", "is the server healthy", "run a health check", "security audit", "are we patched", "audit the configuration". NOT for performance questions ("why is SQL slow", "analyze performance", blocking, top queries) — those belong to performance-audit. Orchestrates the read-only DBA tools in priority order and reports prioritized findings.
+description: Reliability, security, and configuration audit of the SQL Server instance — backups, CHECKDB/corruption, patching/version, security posture, alerting, capacity, config hardening. Use when the user asks to "check the SQL Server", "is the server healthy", "run a health check", "security audit", "are we patched", "audit the configuration". NOT for performance questions: "why is SQL slow right now" and blocking belong to performance-triage; "analyze performance" and top queries belong to performance-audit. Orchestrates the read-only DBA tools in priority order and delivers an HTML report with a health score and prioritized findings.
 ---
 
 # SQL Server instance risk audit (reliability, security, configuration)
@@ -10,7 +10,8 @@ deliberate: establish context, triage urgent breakage, audit security/alerting, 
 reliability/config risks, then targeted deep-dives only where earlier phases pointed.
 
 **Performance is out of scope.** If the user asks why the server is slow, wants wait/query
-analysis, or asks for a performance review, invoke `performance-audit` — do not duplicate it here.
+analysis, or asks for a performance review, invoke `performance-triage` (slow right now) or
+`performance-audit` (full analysis) — do not duplicate them here.
 The only performance-adjacent checks kept in this skill are outage-level (active blocking
 chains, full disks) because they mean something is broken *now*.
 
@@ -24,8 +25,8 @@ stop early only if the user asked a narrow question that one phase already answe
 3. Every finding must be grounded in a tool result from this run: the observed value and the
    threshold it violated. A finding without a number is an impression, not a finding. (Track
    which tool produced each finding so you can answer follow-ups, but don't put it in the report.)
-4. At the end, emit the **report** (see Output): health score + emergencies + ordered actions
-   first, then a compact aggregated table of 🟡 standing risks. Don't show passing checks unless asked.
+4. At the end, write the **report** (see Output): health score + emergencies + ordered actions
+   first, then a compact aggregated table of standing risks, then the checks that passed in one list.
 5. If a tool errors on permissions (e.g. `mssql_checkdb_status` needs sysadmin/db_owner),
    note it as "could not check" — never treat an unreadable check as healthy.
 
@@ -104,7 +105,7 @@ Targeted follow-ups scoped to what the audit implicated:
 Delegate instead of deep-diving here:
 
 - Performance symptoms surfaced during the audit (waits, hot queries, blocking beyond the
-  Phase 1 outage check) → `performance-audit`.
+  Phase 1 outage check) → `performance-audit` (or `performance-triage` if users are stuck now).
 - Index problems (missing/unused/duplicate/fragmented) → `index-tuning`.
 
 ## Reporting rules (accuracy guardrails)
@@ -126,57 +127,19 @@ missing one. Before writing any finding:
 
 ## Output — the report
 
-The report is written for a busy human, not another script. Lead with a single health score and
-what forces action tonight; push standing best-practice deviations into a compact aggregated tier
-so nothing is dropped but nothing buries the emergencies. Plain language throughout: never name a
-feature or setting (remote DAC, page verify, VLF, Query Store…) without a clause saying why the
-reader should care — the reader should never have to google a finding to understand it.
+Read `.claude/skills/report-builder/SKILL.md` (file name, build script, language, brevity, markup) and
+`REPORT.md` in this skill folder (the sections of this report), then build it. The chat message
+after it is one line, `Report: <link>`, with no summary (report-builder, "The chat message after a report"). A narrow question that one check answers is
+answered in chat, with no report.
 
-**1. Health score** — the first line of the report: a 0–100 score plus a one-line verdict.
+**Health score.** Start at 100 and deduct: **30 per critical finding** (data loss / corruption / outage
+risk), **10 per warning** (elevated risk, no immediate outage), **2 per standing-risk group** (a deviation
+counted once even if it affects 20 DBs). Floor at 0. Label: 85–100 Healthy · 60–84 Needs attention ·
+30–59 At risk · 0–29 Critical. The score is a communication device, not a precision instrument: its job is
+to make "how bad is it?" answerable in one glance and comparable between runs.
 
-Start at 100 and deduct: **30 per 🔴** (data loss / corruption / outage risk), **10 per 🟠**
-(elevated risk, no immediate outage), **2 per 🟡 finding-group** (a deviation counted once even
-if it affects 20 DBs). Floor at 0. Map to a label: 85–100 🟢 Healthy · 60–84 🟡 Needs attention ·
-30–59 🟠 At risk · 0–29 🔴 Critical.
-
-Example: `> **Health score: 42/100 — 🟠 At risk.** Corruption on one database and no log backups for 3 days; the rest is tune-up work.`
-
-The score is a communication device, not a precision instrument — its job is to make "how bad is
-it?" answerable in one glance and comparable between runs.
-
-**2. Server context line** — name, version/build, **edition (quoted from `mssql_server_version`)**,
-edition CPU/memory cap if Web/Express, user-DB count, recovery-model summary.
-
-**3. Urgent findings (🔴 / 🟠 only)** — one row each, highest first. The **Why it matters** column
-is the plain-language stake — what breaks or is lost if this stays unfixed:
-
-```
-| Priority | Finding | Why it matters | Suggested action |
-|----------|---------|----------------|------------------|
-| 🔴 Critical | Corruption flagged on `StackOverflow` (suspect_pages, file 1, page 12345) | Data on that page is already damaged; it can spread and silently corrupt backups | DBCC CHECKDB now; restore from a clean backup |
-| 🔴 Critical | No alert configured for corruption errors (823/824/825) | The server can't notify anyone about the corruption that's already happening | Create corruption alerts + an operator now |
-| 🟠 Warning | DB `StackOverflow` (FULL recovery) has no LOG backup for 3 days | A crash today loses up to 3 days of data | Fix the log-backup job |
-```
-
-**4. Immediate actions, in order** — a numbered list the DBA executes top to bottom. This is the
-report's highest-value section; keep it.
-
-**5. Standing risks (aggregated)** — every 🟡 best-practice / config deviation, collapsed with
-counts so 20 per-DB rows become one line. Same rule: each finding carries its one-clause "why":
-
-```
-| Finding | Why it matters | Scope | Suggested action |
-|---------|----------------|-------|------------------|
-| Very fragmented transaction logs (VLF count > 1000) | Slows crash recovery and restores — exactly when you're in a hurry | 3 DBs (worst: 'StackOverflow' 12,345) | Shrink + regrow log in larger steps |
-| Files grow in tiny 1 MB steps | Large files pause constantly to grow, stalling queries | worst: 'StackOverflow' 100 GB | Set fixed-MB growth sized to the file |
-| Query Store disabled | No history to diagnose a query that suddenly got slow | 12/12 DBs | Enable it |
-| Remote DAC disabled | Blocks the emergency back-door connection used to fix a hung server remotely | instance | Enable remote admin connections |
-| Extra sysadmin logins | Each one can read, change, or drop anything on the instance | 5 sysadmin, 2 securityadmin | Review; remove unneeded |
-```
-
-Severity guide: 🔴 data-loss / corruption / outage · 🟠 elevated risk, no immediate outage ·
-🟡 best-practice deviation. Don't cite tool names in the report — keep them for follow-ups.
-Show passing checks only when asked.
+Severity guide: critical = data loss / corruption / outage · warning = elevated risk, no immediate outage ·
+standing risk = best-practice deviation. Aggregate: never one row per database.
 
 ## Notes
 

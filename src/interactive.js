@@ -9,7 +9,7 @@ const path = require('path');
 const readline = require('node:readline');
 const { stdin, stdout } = require('node:process');
 
-const { writeWorkspace, ENGINES } = require('./scaffold');
+const { writeWorkspace, hasPython, ENGINES } = require('./scaffold');
 const { openWorkspace } = require('./open');
 const ui = require('./ui');
 const { PALETTE, paint, bold, wordmark, terminalWindow, spinner, sleep } = ui;
@@ -157,7 +157,7 @@ async function provision(name, target, engine, overwrite) {
     { label: 'writing .mcp.json', hint: 'DBA MCP server' },
     { label: 'writing .env.example', hint: 'connection settings' },
     { label: 'writing .gitignore', hint: 'ignores .env' },
-    { label: 'writing scripts/', hint: 'your DBA routines' },
+    { label: 'writing servers/', hint: 'reports and query cases' },
     { label: 'writing DOCS.html', hint: 'how to use this workspace' },
   ];
 
@@ -194,6 +194,9 @@ async function success(name, target, opts) {
   if (opened.docsOpened) line(`  ${o('›')} ${g('docs opened in your browser')}`);
   if (!opened.docsOpened) {
     line(`  ${o('›')} ${g('open')} ${s(`${name}/DOCS.html`)} ${g('for the quick start, then run claude')}`);
+  }
+  if (!hasPython()) {
+    line(`  ${o('›')} ${g('python3 not found: reports need Python 3.9+')}`);
   }
   line();
 }

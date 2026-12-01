@@ -1209,12 +1209,12 @@
                     data-text="why is this query slow?  @slow_posts.xml"></span><span class="cursor"
                     aria-hidden="true">_</span></div>
                 <div class="line line--sys" data-d="520">▸ <span class="pulse">exec-plan-analysis</span> ·
-                  dispatching subagent<span class="pulse-dot" aria-hidden="true"></span></div>
-                <div class="line line--tool" data-d="240"><span class="gut">├</span> <span class="nm">read</span> <span
+                  reading the plan with the parser<span class="pulse-dot" aria-hidden="true"></span></div>
+                <div class="line line--tool" data-d="240"><span class="gut">├</span> <span class="nm">plan_summary</span> <span
                     class="arg">slow_posts.xml · 2.3 MB</span><span class="lead"></span><span class="res"><i
                       class="run"></i><span class="val ok">parsed</span></span></div>
-                <div class="line line--tool" data-d="260"><span class="gut">├</span> <span class="nm">grep</span> <span
-                    class="arg">&lt;MissingIndexes&gt; · &lt;Warnings&gt;</span><span class="lead"></span><span
+                <div class="line line--tool" data-d="260"><span class="gut">├</span> <span class="nm">plan_summary</span> <span
+                    class="arg">--stmt 1 --node 7</span><span class="lead"></span><span
                     class="res"><i class="run"></i><span class="val ok">ok</span></span></div>
                 <div class="line line--note" data-d="320"><span class="gut">│</span> Key Lookup on <b>dbo.Posts</b> —
                   1.2M execs ≈ 78% of IO</div>
@@ -1235,7 +1235,8 @@
               <div class="feed" style="padding-top:0">
                 <div class="verdict" data-verdict>
                   <div class="v-flag"><span class="bar">▌</span><span>Key Lookup on <code>dbo.Posts</code> drives ~78%
-                      of IO. One covering index removes it.</span></div>
+                      of IO. One covering index removes it. Full report:
+                      <code>2026-11-25_query-optimization_slow-posts.html</code></span></div>
                   <div class="code" aria-label="Recommended index">
                     <span class="ln"><span class="k">CREATE NONCLUSTERED INDEX</span>
                       IDX_Posts_OwnerUserId_CreationDate</span><span class="ln"> <span class="k">ON</span> dbo.Posts
@@ -1471,8 +1472,8 @@
         <div class="section-head reveal">
           <h2>Skills<span class="dot">.</span></h2>
           <p class="lead-text">Each card shows what to say. Trigger a skill in plain language or with its slash command
-            — either routes to the right playbook. Each one only reads; it hands back a script or findings for you to
-            apply.</p>
+            — either routes to the right playbook. Each one only reads. A full analysis ends with one plain-English
+            HTML report in <code class="inline-c">servers/</code> (<code class="inline-c">databases/</code> if your workspace already has that folder), with the script for you to apply at the end.</p>
         </div>
 
         <div class="cards">
@@ -1497,10 +1498,22 @@
                       stroke-linejoin="round" />
                   </svg></span>performance-audit</h3>
             </div>
-            <p class="what">Owns every performance question. Firefight mode for “slow right now” (top wait → queries →
-              resource); review mode for a full look at waits, top queries, memory, IO and tempdb.</p>
-            <p class="say"><b>say</b> <q>why is SQL slow</q> · <q>analyze the performance</q> · <q>what's
-                blocking</q></p>
+            <p class="what">The full performance analysis, as a report: what the server waits for, the top
+              resource-consuming queries (numbered, so you can ask to dig into one), memory, IO and tempdb.</p>
+            <p class="say"><b>say</b> <q>analyze the performance</q> · <q>top queries</q> · <q>performance
+                review</q></p>
+          </article>
+          <!-- 2b -->
+          <article class="card reveal">
+            <div class="card-top">
+              <h3><span class="chev" aria-hidden="true"><svg viewBox="0 0 10 16" fill="none">
+                    <path d="M2.2 2.2 8 8l-5.8 5.8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+                      stroke-linejoin="round" />
+                  </svg></span>performance-triage</h3>
+            </div>
+            <p class="what">For “slow right now”. A 5-second sample of the top wait, the running queries and the
+              blocker. Answers in chat in a few lines, no report.</p>
+            <p class="say"><b>say</b> <q>why is SQL slow</q> · <q>what's blocking</q> · <q>users are stuck</q></p>
           </article>
           <!-- 3 -->
           <article class="card reveal">
@@ -1510,8 +1523,10 @@
                       stroke-linejoin="round" />
                   </svg></span>exec-plan-analysis</h3>
             </div>
-            <p class="what">Routes a saved plan to its own subagent (so huge plan XML never floods the chat), then
-              validates every index idea against your live DMVs before you ever see it.</p>
+            <p class="what">Optimizes one slow query like a senior DBA: a parser reads the plan (so huge plan XML
+              never floods the chat), live checks of statistics and indexes, a rewrite, then a re-check when you bring
+              the new plan. The result is one plain-English report in
+              the same folder. Needs Python 3.9+ as <code class="inline-c">python3</code>.</p>
             <p class="say"><b>say</b> <q>analyze this execution plan</q> · <q>why is this query slow @plan.xml</q></p>
           </article>
           <!-- 4 -->
@@ -1552,6 +1567,19 @@
             <p class="say"><b>say</b> <q>review this table</q> · <q>is this schema ok</q> · <q>why is this table slow to
                 write</q></p>
           </article>
+          <!-- 7 -->
+          <article class="card reveal">
+            <div class="card-top">
+              <h3><span class="chev" aria-hidden="true"><svg viewBox="0 0 10 16" fill="none">
+                    <path d="M2.2 2.2 8 8l-5.8 5.8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+                      stroke-linejoin="round" />
+                  </svg></span>report-builder</h3>
+            </div>
+            <p class="what">The shared report style: simple English, short blocks, marked code lines, one look for
+              every report. Files are named <code class="inline-c">date_type_subject.html</code>. Change the rules
+              here once and every skill follows. Needs Python 3.9+.</p>
+            <p class="say"><b>used by</b> the other skills at their report step · <q>make a report</q></p>
+          </article>
         </div>
       </div>
     </section>
@@ -1573,11 +1601,10 @@
                       stroke-linejoin="round" />
                   </svg></span>exec-plan-analyst</h3>
             </div>
-            <p class="what">Deep-reads multi-megabyte plan XML in isolation so it never floods the main chat, then tags
-              index ideas for live validation.</p>
+            <p class="what">Analyzes one plan in its own context and tags index ideas for live validation. Used only
+              when you bring several unrelated plans at once: they are analyzed in parallel.</p>
             <p class="say"><b>automatically called</b> by the main agent (using the <span class="inline-c">exec-plan-analysis</span> skill) — you
-              don't call it directly. Just ask to
-              analyze the execution plan in the main chat.</p>
+              don't call it directly. Just give the plans in the main chat.</p>
           </article>
         </div>
       </div>

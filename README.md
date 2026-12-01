@@ -28,15 +28,18 @@ mssql-shadow-dba/
 ├── CLAUDE.md       system prompt: a senior SQL Server DBA with house rules
 ├── .mcp.json       starts the read-only MCP server (@shadow-dba/mssql-dba-mcp)
 ├── .claude/
-│   ├── skills/     instance-risk-audit, performance-audit, exec-plan-analysis,
-│   │               index-tuning, backup-audit, schema-review
-│   └── agents/     exec-plan-analyst (reads huge plan XML in its own context)
+│   ├── skills/     instance-risk-audit, performance-audit, performance-triage,
+│   │               exec-plan-analysis, index-tuning, backup-audit, schema-review,
+│   │               report-builder (shared report style)
+│   └── agents/     exec-plan-analyst (analyzes several plans in parallel)
 ├── .env            your connection settings (git-ignored)
 ├── DOCS.html       quick start and field guide
-└── scripts/        your own DBA routines
+└── servers/        reports and query cases per server
 ```
 
-Every skill only reads. When a fix is needed, you get a script and you run it yourself.
+Every skill only reads. A full analysis ends with one plain-English HTML report
+(`servers/<server>/reports/2026-11-25_backup-audit_SQLPROD01.html`); the fix script is at the end of the
+report and you run it yourself.
 
 ## Safety
 
@@ -58,7 +61,7 @@ and both projects are open source.
 | `npx shadow-dba@latest harness update` | Merge newer skills into an existing workspace; your own edits are kept |
 
 Short forms: `npx shadow-dba` = `harness`, `npx shadow-dba update` = `harness update`.
-Requires Node.js 20 or newer. SQL Server only for now; Postgres is planned.
+Requires Node.js 20 or newer. Reports and the exec-plan-analysis skill also need Python 3.9+ (`python3`). SQL Server only for now; Postgres is planned.
 
 ## Related
 

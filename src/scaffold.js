@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { stdout, stderr } = require('node:process');
 
-const { openWorkspace } = require('./open');
+const { openWorkspace, which } = require('./open');
 const { TEMPLATES_DIR, shippedFiles, saveBase } = require('./manifest');
 
 // Supported database engines. Each ships its templates under
@@ -23,8 +23,10 @@ Usage:
 
 Creates a workspace folder in the current directory containing a .claude/
 setup (agents + skills + settings), a CLAUDE.md system prompt, a .mcp.json
-wired to the DBA MCP server, a .env.example, a .gitignore, and a scripts/
-folder for your own routines.
+wired to the DBA MCP server, a .env.example, a .gitignore, and a
+servers/ folder for reports and query cases (one subfolder per server).
+
+Reports and exec-plan-analysis need Python 3.9+ on PATH as python3.
 
 Options:
   --name <folder>     Workspace folder name (default: mssql-shadow-dba)
@@ -105,8 +107,8 @@ function writeWorkspace(target, engine = 'mssql', { templatesDir = TEMPLATES_DIR
   fs.copyFileSync(path.join(templatesDir, engine, '.env.example'), path.join(target, '.env'));
   // Generated in code, not shipped: npm strips files literally named .gitignore.
   fs.writeFileSync(path.join(target, '.gitignore'), '.env\n');
-  // Empty home for the user's own DBA routines.
-  fs.mkdirSync(path.join(target, 'scripts'), { recursive: true });
+  // Reports and query cases: servers/<instance>/reports/, servers/<instance>/<date>_<db>_<case>/.
+  fs.mkdirSync(path.join(target, 'servers'), { recursive: true });
   // Base snapshot + version, so `shadow-dba harness update` can 3-way merge later.
   saveBase(target, engine, files);
 }
@@ -144,7 +146,7 @@ async function scaffold(argv) {
     `  ├── .env            connection settings — fill this in\n` +
     `  ├── .env.example    reference copy\n` +
     `  ├── .gitignore      ignores .env\n` +
-    `  ├── scripts/        your DBA routines\n` +
+    `  ├── servers/        reports and query cases\n` +
     `  ├── .shadow-dba/    template snapshot for updates\n` +
     `  ├── DOCS.html       the quick start — open in a browser\n` +
     `  └── CLAUDE.md       DBA system prompt\n\n`;
@@ -155,8 +157,18 @@ async function scaffold(argv) {
     out += `Open ${opts.name}/DOCS.html for the quick start (mental model + .env setup), then run claude.\n`;
   }
 
+  if (!hasPython()) out += PYTHON_WARNING;
+
   stdout.write(out);
   return 0;
 }
 
-module.exports = { scaffold, parseArgs, writeWorkspace, checkEngine, ENGINES, TEMPLATES_DIR };
+// The report builder and the plan parser run with `python3`. Warn, don't
+// fail: the analysis itself works without it.
+const PYTHON_WARNING = `Note: python3 was not found on PATH. Reports and exec-plan-analysis need Python 3.9+ as python3.\n`;
+
+function hasPython() {
+  return which('python3') !== null;
+}
+
+module.exports = { scaffold, parseArgs, writeWorkspace, checkEngine, hasPython, ENGINES, TEMPLATES_DIR };

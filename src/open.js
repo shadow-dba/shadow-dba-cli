@@ -148,4 +148,4 @@ async function openWorkspace({ target, docsPath, noOpen }) {
   return result;
 }
 
-module.exports = { detectEditor, trySpawn, openInBrowser, openWorkspace };
+module.exports = { which, detectEditor, trySpawn, openInBrowser, openWorkspace };

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0
+
+- Copies kept in `.shadow-dba/` (base and backups) no longer contain a `.claude/` folder or a
+  `CLAUDE.md`: they are stored as `claude/` and `_CLAUDE.md`. Existing workspaces are converted at
+  the next update.
+- `harness update --diff` shows the changed lines of each file before you apply the update.
+- The MCP server starts with `npx -y @shadow-dba/mssql-dba-mcp@latest`, so workspaces always run
+  the newest MCP release.
+- Every full analysis now ends with one plain-English HTML report in `servers/`, named
+  `<date>_<report type>_<subject>.html`. The chat gives only the link. The new `report-builder` skill
+  holds the shared style, template and build script. Reports need Python 3.9+ as `python3`.
+- exec-plan-analysis is rewritten: it optimizes one slow query in the main session and reads plans with
+  a Python parser (`plan_summary.py`).
+- performance-audit is now the full analysis with a report (waits, top queries by number, memory, IO,
+  tempdb). The new `performance-triage` skill answers "slow right now" in chat.
+- The exec-plan-analyst subagent is used only when several unrelated plans arrive at once.
+- New workspaces get a `servers/` folder (one subfolder per server), and no longer
+  get an empty `scripts/` folder. The installer warns when `python3`
+  is missing. Settings allow the two Python scripts and edits inside `servers/`.
+
 ## 0.2.0
 
 - New command names: `shadow-dba harness` creates a workspace and `shadow-dba harness update`

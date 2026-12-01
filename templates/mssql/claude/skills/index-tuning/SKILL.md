@@ -1,6 +1,6 @@
 ---
 name: index-tuning
-description: 'Analyze and optimize indexes on a database or table — missing, unused, duplicate/overlapping, fragmented, bad fill factor. Use when the user says "tune the indexes", "what indexes are missing", "find unused/duplicate indexes", "fix fragmentation", "index review for table X". Consolidates DMV recommendations into one ordered CREATE/DROP/REBUILD script. Read-only: emits scripts for the DBA to apply.'
+description: 'Analyze and optimize indexes on a database or table — missing, unused, duplicate/overlapping, fragmented, bad fill factor. Use when the user says "tune the indexes", "what indexes are missing", "find unused/duplicate indexes", "fix fragmentation", "index review for table X". Consolidates DMV recommendations into one ordered CREATE/DROP/REBUILD script, delivered in an HTML report. Read-only: the script is for the DBA to apply.'
 ---
 
 # Index tuning
@@ -31,7 +31,7 @@ Which DB (and optionally which tables).
 - **Skip noise:** tables under ~1000 rows, negligible impact, or near-zero reads.
 - **Fill factor from workload:** read-heavy ~95-100, balanced ~85, write-heavy ~70.
 
-## Phase 3 — output one ordered script
+## Phase 3 — one ordered script
 
 Tiered, highest ROI first. Group:
 
@@ -39,11 +39,13 @@ Tiered, highest ROI first. Group:
 2. `CREATE` consolidated missing
 3. `REBUILD` (>30% frag) / `REORGANIZE` (>10% frag)
 
-Each statement preceded by a comment: table, why, expected impact %, est. queries helped.
+Each statement preceded by a comment: table, why, expected impact %, est. queries helped. Index names:
+`IDX_{table}_{key columns}`. Use `ONLINE = ON` only on supported editions (check `mssql_server_version`).
+Every index change is a choice for the user to approve; nothing is applied here.
 
-```
-| Priority | Table | Action | Why (impact %, queries, frag%) | Statement |
-```
+## Phase 4 — write the report
 
-Warn explicitly: every index slows writes; review on a non-prod copy; use `ONLINE = ON` only on
-supported editions (check `mssql_server_version` edition). Read-only — the DBA applies after review.
+Read `.claude/skills/report-builder/SKILL.md` (file name, build script, language, brevity, markup) and
+`REPORT.md` in this skill folder (the sections of this report), then build it. The chat message
+after it is one line, `Report: <link>`, with no summary (report-builder, "The chat message after a report"). A narrow question that one check answers is
+answered in chat, with no report.

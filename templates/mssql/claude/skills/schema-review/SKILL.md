@@ -78,11 +78,12 @@ Severity is evidence-based, not fixed per check:
   uniqueness on a low-risk table).
 - Scale with the table: the same smell on a tiny static lookup table drops one level.
 
-One table, 🔴 first:
+Advisory only: DDL is for a branch / non-prod copy. Cross-link `index-tuning` for index gaps.
 
-```
-| Table | Issue | Why it matters | Evidence (tool/query) | Suggested fix |
-```
+## Phase 4 — write the report
 
-Advisory only — apply DDL on a branch / non-prod copy. Cross-link `index-tuning` for index
-gaps.
+Read `.claude/skills/report-builder/SKILL.md` (file name, build script, language, brevity, markup) and
+`REPORT.md` in this skill folder (the sections of this report), then build it. The chat message
+after it is one line, `Report: <link>`, with no summary (report-builder, "The chat message after a report"). A narrow question that one check answers is
+answered in chat, with no report.
+In the report 🔴 is the `critical` pill, 🟠 `warning`, 🟡 `standing risk`.
